@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pink Coin Catcher</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+
+        body {
+            background-color: #ffe6f2;
+            font-family: 'Comic Sans MS', 'Chalkboard SE', 'Segoe UI', cursive, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            color: #d63384;
+        }
+
+        h1 {
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 0px #ffb3d9;
+            font-size: 2.5rem;
+        }
+
+        #game-container {
+            position: relative;
+            box-shadow: 0 10px 25px rgba(214, 51, 132, 0.3);
+            border-radius: 20px;
+            overflow: hidden;
+            border: 5px solid #ff66b2;
+        }
+
+        canvas {
+            background: linear-gradient(to bottom, #fff0f5, #ffccd5);
+            display: block;
+        }
+
+        .ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(255, 230, 242, 0.85);
+            border-radius: 15px;
+        }
+
+        .btn {
+            background-color: #ff4d94;
+            color: white;
+            border: none;
+            padding: 12px 28px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            border-radius: 25px;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #cc0066;
+            transition: all 0.1s ease;
+            margin-top: 15px;
+        }
+
+        .btn:hover {
+            background-color: #ff1a75;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 0 #cc0066;
+        }
+
+        .btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 #cc0066;
+        }
+
+        #score-board {
+            position: absolute;
+            top: 15px;
+            left: 20px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            color: #b30059;
+            pointer-events: none;
+        }
+
+        #lives-board {
+            position: absolute;
+            top: 15px;
+            right: 20px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            color: #b30059;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>✨ Pink Catcher ✨</h1>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="400" height="500"></canvas>
+        
+        <div id="score-board">Score: <span id="score">0</span></div>
+        <div id="lives-board">Lives: <span id="lives">❤️❤️❤️</span></div>
+
+        <div id="start-screen" class="ui-overlay">
+            <h2 style="font-size: 2rem; margin-bottom: 10px;">Catch the Gold!</h2>
+            <p style="margin-bottom: 5px;">Collect coins 🪙 & stars ⭐</p>
+            <p style="margin-bottom: 15px;">Dodge the spike balls 💣</p>
+            <button class="btn" onclick="startGame()">Play Game</button>
+        </div>
+
+        <div id="game-over-screen" class="ui-overlay" style="display: none;">
+            <h2 style="font-size: 2.2rem; color: #cc0052;">Game Over!</h2>
+            <p style="font-size: 1.3rem; margin-top: 10px;">Final Score: <span id="final-score">0</span></p>
+            <button class="btn" onclick="startGame()">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const livesEl = document.getElementById('lives');
+        const finalScoreEl = document.getElementById('final-score');
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+
+        let score = 0;
+        let lives = 3;
+        let animationId;
+        let isPlaying = false;
+
+        // Player (Basket/Paddle)
+        const player = {
+            x: canvas.width / 2 - 40,
+            y: canvas.height - 30,
+            width: 80,
+            height: 15,
+            speed: 7,
+            dx: 0
+        };
+
+        // Items array
+        let items = [];
+
+        // Keyboard controls
+        let rightPressed = false;
+        let leftPressed = false;
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') rightPressed = true;
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') leftPressed = true;
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') rightPressed = false;
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') leftPressed = false;
+        });
+
+        // Mouse controls
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            player.x = mouseX - player.width / 2;
+
+            // Boundaries
+            if (player.x < 0) player.x = 0;
+            if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
+        });
+
+        function spawnItem() {
+            const types = ['coin', 'coin', 'star', 'bomb']; // Coins are most common
+            const type = types[Math.floor(Math.random() * types.length)];
+            const radius = type === 'star' ? 14 : 12;
+
+            items.push({
+                x: Math.random() * (canvas.width - radius * 2) + radius,
+                y: -radius,
+                radius: radius,
+                type: type,
+                speed: 2 + Math.random() * 3 + (score * 0.05) // Speed up slightly as score increases
+            });
+        }
+
+        function drawPlayer() {
+            // Main paddle body
+            ctx.fillStyle = '#ff1a75';
+            ctx.beginPath();
+            ctx.roundRect(player.x, player.y, player.width, player.height, 10);
+            ctx.fill();
+
+            // Inner highlight
+            ctx.fillStyle = '#ff80bf';
+            ctx.beginPath();
+            ctx.roundRect(player.x + 5, player.y + 3, player.width - 10, player.height - 6, 5);
+            ctx.fill();
+        }
+
+        function drawItems() {
+            items.forEach((item) => {
+                ctx.beginPath();
+                if (item.type === 'coin') {
+                    // Gold Coin
+                    ctx.arc(item.x, item.y, item.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = '#ffd700';
+                    ctx.fill();
+                    ctx.strokeStyle = '#cca000';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                } else if (item.type === 'star') {
+                    // Pink Diamond Star
+                    ctx.arc(item.x, item.y, item.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = '#ff66cc';
+                    ctx.fill();
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                } else if (item.type === 'bomb') {
+                    // Spike Bomb
+                    ctx.arc(item.x, item.y, item.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = '#4a4a4a';
+                    ctx.fill();
+                    ctx.strokeStyle = '#ff0055';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+                ctx.closePath();
+            });
+        }
+
+        function updateItems() {
+            for (let i = items.length - 1; i >= 0; i--) {
+                let item = items[i];
+                item.y += item.speed;
+
+                // Collision Detection with Player
+                if (
+                    item.y + item.radius >= player.y &&
+                    item.y - item.radius <= player.y + player.height &&
+                    item.x >= player.x &&
+                    item.x <= player.x + player.width
+                ) {
+                    if (item.type === 'coin') {
+                        score += 10;
+                    } else if (item.type === 'star') {
+                        score += 25;
+                    } else if (item.type === 'bomb') {
+                        lives--;
+                    }
+
+                    updateUI();
+                    items.splice(i, 1);
+                    continue;
+                }
+
+                // Missed items
+                if (item.y - item.radius > canvas.height) {
+                    if (item.type === 'coin') {
+                        lives--;
+                        updateUI();
+                    }
+                    items.splice(i, 1);
+                }
+            }
+        }
+
+        function updateUI() {
+            scoreEl.textContent = score;
+            livesEl.textContent = '❤️'.repeat(Math.max(0, lives));
+
+            if (lives <= 0) {
+                endGame();
+            }
+        }
+
+        function updatePlayerPosition() {
+            if (rightPressed && player.x < canvas.width - player.width) {
+                player.x += player.speed;
+            } else if (leftPressed && player.x > 0) {
+                player.x -= player.speed;
+            }
+        }
+
+        let itemSpawnCounter = 0;
+        function gameLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            updatePlayerPosition();
+            drawPlayer();
+
+            // Spawn items periodically
+            itemSpawnCounter++;
+            if (itemSpawnCounter % 40 === 0) {
+                spawnItem();
+            }
+
+            drawItems();
+            updateItems();
+
+            if (isPlaying) {
+                animationId = requestAnimationFrame(gameLoop);
+            }
+        }
+
+        function startGame() {
+            score = 0;
+            lives = 3;
+            items = [];
+            isPlaying = true;
+            itemSpawnCounter = 0;
+
+            updateUI();
+            startScreen.style.display = 'none';
+            gameOverScreen.style.display = 'none';
+
+            cancelAnimationFrame(animationId);
+            gameLoop();
+        }
+
+        function endGame() {
+            isPlaying = false;
+            finalScoreEl.textContent = score;
+            gameOverScreen.style.display = 'flex';
+        }
+    </script>
+</body>
+</html>
